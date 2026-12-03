@@ -169,6 +169,11 @@ check("mac record: hub detected", is_hub and "1 device(s)" in rec["notes"][0])
 rec, _ = ui._unix_record(mdevs["0x14210000"], [])
 check("mac record: iPhone shows Apple note", any("Apple device" in n for n in rec["notes"]))
 check("mac record: speed decoded", rec["speed"] == "12 Mbit/s")
+ui._unix_devices = lambda: ui._mac_devices(raw)  # describe now reads the fake I/O Registry, on any OS
+mdesc = ui._unix_describe("0483:5740")
+check("mac describe by VID:PID", mdesc["device"]["instance_id"] == "0x14100000")
+check("mac describe dumps I/O Registry properties",
+      mdesc["properties"]["0x14100000"].get("USB Product Name") == "SPRacingH7EXTREME")
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

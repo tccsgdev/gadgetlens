@@ -873,9 +873,9 @@ def _unix_describe(device: str) -> dict[str, Any]:
     target = matches[0]
     kids = [d for d in devs if d.get("parent") == target["id"]]
     summary, _ = _unix_record(target, kids)
-    if IS_MAC:
-        props = {target["id"]: _plain(target.get("_raw") or {})}
-    else:
+    if "_raw" in target:  # came from the macOS I/O Registry
+        props = {target["id"]: _plain(target["_raw"])}
+    else:  # came from Linux sysfs
         props = _linux_properties(target["id"])
     result: dict[str, Any] = {"device": summary, "properties": props}
     if len(matches) > 1:
