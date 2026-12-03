@@ -1,0 +1,91 @@
+# Build the release zip once, then install that exact zip through the one-line installers on Windows,
+# macOS and Ubuntu. Setup ends with the doctor, which runs the unit tests, starts every MCP server and
+# checks its handshake, so a green run means the shipped zip installs and works on all three.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the zip (privacy check, line endings, exec bits, SHA-256)
+        run: python build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gadgetlens-zip
+          path: |
+            dist/GadgetLens.zip
+            dist/GadgetLens.zip.sha256
+          retention-days: 7
+
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: gadgetlens-zip
+          path: dist
+
+      # macOS/Linux: no Python is set up on purpose, so setup.sh has to find or fetch Python 3.13 itself.
+      - name: Install via get.sh (macOS / Linux)
+        if: runner.os != 'Windows'
+        env:
+          GADGETLENS_ZIP: ${{ github.workspace }}/dist/GadgetLens.zip
+        run: bash get.sh --yes --ghidra no
+
+      - name: Doctor again from the installed copy (macOS / Linux)
+        if: runner.os != 'Windows'
+        run: bash ~/GadgetLens/setup.sh --doctor
+
+      # Windows: winget isn't available on hosted runners, so provide Python 3.13 on PATH.
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.13"
+
+      - name: Install via get.ps1 (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:GADGETLENS_ZIP = Join-Path $env:GITHUB_WORKSPACE 'dist\GadgetLens.zip'
+          & .\get.ps1 -Yes -Ghidra no -AppleDevices no
+          if ($LASTEXITCODE -ne 0) { throw "setup exited with code $LASTEXITCODE" }
+
+      - name: Doctor again from the installed copy (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\GadgetLens\install.ps1" -Doctor
+          if ($LASTEXITCODE -ne 0) { throw "doctor exited with code $LASTEXITCODE" }
+
+      - name: Upload install logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-logs-${{ matrix.os }}
+          path: ~/GadgetLens/logs/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,25 @@
+name: Device report or request
+description: Tell us a device works (or doesn't), or ask for support for a new kind of device
+labels: [devices]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: Maker, model, firmware version
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: What's this about?
+      options: [It works, It partly works, It doesn't work, Please support this kind of device]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: |
+        What you asked, what GadgetLens said, and the device's line from "list_usb_devices"
+        (or `usb_inspector.py --list`) if it is a USB device. Remove serial numbers.

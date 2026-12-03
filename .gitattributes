@@ -1,0 +1,6 @@
+# Store text with LF. Shell scripts must keep LF everywhere (bash on macOS/Linux, and get.sh is
+# piped straight from GitHub); .cmd files need CRLF for cmd.exe.
+* text=auto
+*.sh text eol=lf
+*.command text eol=lf
+*.cmd text eol=crlf

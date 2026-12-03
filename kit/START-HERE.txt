@@ -1,0 +1,127 @@
+GADGETLENS - let your AI assistant tell you about the gadgets you plug in
+========================================================================
+
+Phones (Android and iPhone), drones and flight controllers, DJI gear, radio
+transmitters, Arduino/ESP32 boards, USB drives, firmware files. Plus the wireless
+world: Bluetooth devices and trackers around you, every device on your Wi-Fi, and
+a spyware/stalkerware check for your own phone.
+Works on Windows, macOS and Linux, with Claude or any AI app that supports
+MCP tools and agent skills (Cursor, VS Code, Codex, Gemini CLI, ...).
+
+
+SETUP ON WINDOWS (once, about 5-25 minutes)
+-------------------------------------------
+1. Install Claude from https://claude.ai/download and sign in.
+   The tools work in Claude's "Code" tab (that needs a Pro plan or higher).
+   Using another AI app instead? Skip this; see "OTHER AI APPS" below.
+
+2. Right-click the GadgetLens zip > Properties > tick "Unblock" > OK.
+   Then right-click it again > Extract All > Extract.
+   (Unblocking first stops Windows from warning about every file.)
+
+3. Open the extracted folder and double-click  Setup.cmd
+   - Answer the questions (just press Enter to accept the defaults).
+   - When Windows asks "Do you want to allow this app to make changes?", click Yes.
+     That is Python, or Java for Ghidra, being installed.
+   - If Windows says "Windows protected your PC", click "More info" > "Run anyway".
+   It finishes with a check list. "GadgetLens is ready" means you're done.
+   GadgetLens lives in C:\Users\<you>\GadgetLens; you can delete the zip and the
+   extracted folder afterwards.
+
+   Or let your AI do it: open Claude > Code tab > choose the extracted folder >
+   type "set this up for me".
+
+
+SETUP ON A MAC (once, about 5-25 minutes)
+-----------------------------------------
+1. Double-click the zip to unzip it.
+2. Open the GadgetLens folder, right-click  Setup.command  > Open > Open.
+   (Right-click is only needed the first time: macOS asks before running a
+   downloaded script.) Answer the questions; Enter accepts the defaults.
+   Or in Terminal:   bash ~/Downloads/GadgetLens-*/setup.sh
+3. Nothing needs your password. If you have no Python 3.13, GadgetLens fetches a
+   private one into its own folder. GadgetLens lives in ~/GadgetLens.
+
+
+SETUP ON LINUX (once, about 5-25 minutes)
+-----------------------------------------
+1. Unzip it:   unzip GadgetLens-*.zip
+2. Run:        bash GadgetLens-*/setup.sh
+   It needs curl (or wget) and nothing else; no sudo. GadgetLens lives in
+   ~/GadgetLens.
+3. At the end it may list one-time system steps for some devices (serial-port
+   group, Android udev rules, usbmuxd for iPhones). Run the ones you need; they
+   ask for your password.
+
+
+THEN
+----
+Open your AI app and start a NEW session/chat (tools load when one starts).
+
+
+OTHER AI APPS
+-------------
+Setup puts the "device-inspect" skill where agents look for skills
+(~/.claude/skills and ~/.agents/skills) and writes
+   GadgetLens/mcp-servers.json
+Paste the "mcpServers" block from that file into your app's MCP settings
+(Cursor, Windsurf, Claude Desktop, Gemini CLI and Cline take it as is;
+VS Code calls the key "servers"). Or ask your AI app to do it for you.
+
+
+THINGS TO TRY
+-------------
+Plug something in, then type:
+   what did I just plug in?
+   what can you do with this?
+
+Android phone (turn on USB debugging first; the AI will walk you through it):
+   how healthy is my battery?   what's using my storage?   take a screenshot
+   connect to my phone over Wi-Fi
+
+iPhone (unlock it and tap "Trust"):
+   what iOS version and battery health does it have?
+   what does my phone say about me?
+
+Drone (TAKE THE PROPELLERS OFF FIRST):
+   what firmware is on my quad?
+   back up my Betaflight settings
+   check the battery and sensors
+   show my ArduPilot failsafe settings
+   summarize my last flight log from the radio
+
+Dev board:  what is this board printing?
+Firmware:   open this firmware file in Ghidra and tell me what it does
+
+Nothing to plug in:
+   what's on my Wi-Fi?          is my Wi-Fi secure?          is anyone on my network?
+   what Bluetooth devices are around me?
+   is an AirTag or tracker following me?  (scan, move somewhere else, scan again)
+   check my phone for spyware   (your own phone, connected by USB; a quick check
+                                 takes a minute, a deep check 10-60 minutes)
+
+
+IF SOMETHING ISN'T WORKING
+--------------------------
+- Start a NEW session (the tools load when a session starts).
+- Ask your AI: run the GadgetLens doctor
+- Or run setup again; it repairs itself:
+     Windows:        double-click C:\Users\<you>\GadgetLens\Setup.cmd
+     macOS / Linux:  bash ~/GadgetLens/setup.sh
+
+
+UPDATE / REMOVE
+---------------
+Update: run setup from a newer GadgetLens zip. It upgrades in place.
+Remove: quit your AI app, then
+     Windows (PowerShell):  & "$env:USERPROFILE\GadgetLens\Setup.cmd" -Uninstall
+     macOS / Linux:         bash ~/GadgetLens/setup.sh --uninstall
+   (Windows keeps Python, Java and Apple Devices; remove them in Settings > Apps.)
+
+
+SAFETY
+------
+GadgetLens reads; it doesn't change your devices unless you say yes. It never arms a
+drone, spins motors, or saves settings to a flight controller. Bluetooth only
+listens. Only use it on devices you own and networks you run, and only check a
+phone for spyware if it's yours (or its owner asks and agrees).

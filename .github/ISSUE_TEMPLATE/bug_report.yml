@@ -1,0 +1,45 @@
+name: Bug report
+description: Setup failed, a tool errors, or a device isn't recognised
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Please remove anything personal (serial numbers, Wi-Fi names, MAC/IP addresses) before posting.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you asked or ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options: [Windows 11, Windows 10, macOS (Apple silicon), macOS (Intel), Linux (please name the distro below)]
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: AI app
+      placeholder: Claude Code, Cursor, VS Code, Codex, Gemini CLI...
+  - type: input
+    id: device
+    attributes:
+      label: Device involved (if any)
+      placeholder: e.g. Pixel 8, iPhone 15, SpeedyBee F405 (Betaflight 4.5), ESP32-S3 DevKit
+  - type: input
+    id: version
+    attributes:
+      label: GadgetLens version
+      description: The VERSION file in ~/GadgetLens
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor output
+      description: |
+        Windows: powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\GadgetLens\install.ps1" -Doctor
+        macOS / Linux: bash ~/GadgetLens/setup.sh --doctor
+      render: text

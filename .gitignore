@@ -1,0 +1,9 @@
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+# your personal-details list for build.py's privacy check: never commit or publish it
+privacy-markers.txt
+# personal notes that stay on this PC
+NOTES.local.md
+*.local.md
