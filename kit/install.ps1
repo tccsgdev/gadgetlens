@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-  GadgetLens installer: sets up everything an AI assistant needs to identify and read phones,
+  GadgetLens installer: sets up everything an AI assistant needs to identify, read and change phones,
   drones, dev boards, USB drives and firmware on this Windows PC. Safe to run again: it repairs and
-  upgrades in place.
+  upgrades in place. Pass -Safe for a read-only, no-shell build.
 
 .DESCRIPTION
   Usually started by double-clicking Setup.cmd. What it does:
@@ -36,6 +36,7 @@ param(
   [switch] $InstallClaude,
   [switch] $Doctor,
   [switch] $Uninstall,
+  [switch] $Safe,   # locked-down build: no adb raw shell, no flight-controller config writes (default is full access)
   [string] $ClaudeConfigDir   # testing only: register into this Claude config folder instead of the real one
 )
 
@@ -331,9 +332,9 @@ if ($Uninstall) {
 
 # --- 0. what is going to happen -------------------------------------------------------------
 Say ''
-Say 'This sets up GadgetLens so your AI assistant can identify and read things you plug into this PC:'
+Say 'This sets up GadgetLens so your AI assistant can identify, read and change things you plug into this PC:'
 Say '  phones (Android, iPhone), Bluetooth and Wi-Fi devices, drones, dev boards, USB drives, firmware,'
-Say '  and check a phone for known spyware.'
+Say '  and check a phone for known spyware. (Pass -Safe for a read-only, no-shell build.)'
 Say 'It installs Python 3.13 if needed, builds private tool environments in the folder above,'
 Say "downloads Google's Android tools, installs the device-inspect skill, and connects the tools to Claude Code"
 Say 'if it is installed (other AI apps get a ready-made mcp-servers.json).'
@@ -369,6 +370,15 @@ foreach ($item in 'servers', 'tools', 'tests', 'skill', 'vendor', 'install.ps1',
 }
 New-Item -ItemType Directory -Force (Join-Path $InstallDir 'reports') | Out-Null
 Ok "files in $InstallDir"
+# Capability level: full read-write by default; -Safe drops a marker kitconfig reads to lock it down.
+$marker = Join-Path $InstallDir 'SAFE-MODE'
+if ($Safe) {
+  Set-Content -Path $marker -Value 'Locked-down build: adb raw shell off, flight-controller config writes off.' -Encoding utf8
+  Ok 'safe mode: adb shell and flight-controller writes are OFF'
+} elseif (Test-Path $marker) {
+  Remove-Item $marker -Force   # a normal run restores full read-write access
+  Ok 'full access: adb shell and flight-controller writes are ON'
+}
 
 # --- 2. Python ------------------------------------------------------------------------------
 Step '2/7  Python 3.13'

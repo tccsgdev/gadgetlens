@@ -1,10 +1,11 @@
 # GadgetLens: instructions for AI agents
 
-This folder is **GadgetLens**: a toolkit for Windows, macOS and Linux that lets an AI assistant identify
-and read hardware the user plugs in (Android phones, iPhones, drone flight controllers, DJI gear, radios,
-dev boards, USB drives, firmware). It is eight MCP servers (USB, Bluetooth, Wi-Fi/network, Android, iPhone, drones, serial, Ghidra), a
-phone spyware check and the `device-inspect` agent skill. The user
-may not be technical: talk in plain words, hide the plumbing.
+This folder is **GadgetLens**: a toolkit for Windows, macOS and Linux that lets an AI assistant identify,
+read **and change** hardware the user plugs in (Android phones, iPhones, drone flight controllers, DJI
+gear, radios, dev boards, USB drives, firmware). It is eight MCP servers (USB, Bluetooth, Wi-Fi/network,
+Android, iPhone, drones, serial, Ghidra), a phone spyware check and the `device-inspect` agent skill. The
+user may not be technical: talk in plain words, hide the plumbing. It gives the agent the same control
+over the user's own devices that a developer has; a few hard safety stops never move (see Rules).
 
 ## If the user asks you to set it up, install it, repair it or update it
 
@@ -48,10 +49,24 @@ may not be technical: talk in plain words, hide the plumbing.
 9. When the doctor passes: the tools load in **new** sessions only. Tell the user to start a new session,
    plug something in, and ask "what did I just plug in?"
 
+## Capability level (full vs safe)
+
+GadgetLens installs **full read-write** by default: the adb raw shell is on (`ADB_MCP_ALLOW_SHELL=1`) and
+Betaflight/INAV config writes are on (`GADGETLENS_FC_ALLOW_WRITE=1`). This is deliberate — the point is to
+give the agent the same control over the user's own devices that a developer has. A locked-down build is
+one flag away: `install.ps1 -Safe` / `setup.sh --safe` (or set `GADGETLENS_SAFE_MODE=1`, or drop an empty
+`SAFE-MODE` file in the install folder) turns both off. Respect whichever the user installed.
+
 ## Rules
 
 - Don't edit, remove or replace MCP servers or skills that GadgetLens didn't install.
-- Don't turn off the guards: adb's raw shell stays off, the flight-controller tools stay read-only.
+- **The hard safety stops are not switches, in either build.** There is no MSP/MAVLink code path to arm a
+  craft, spin a motor, or push RC; ArduPilot/PX4 parameter writes don't exist; `fc_cli_write` refuses motor
+  tests and flashing; and you never help defeat Remote ID, geofencing or failsafes. Don't try to add or
+  route around any of these.
+- Confirm with the user before an action that changes a device (installing/removing apps, writing files,
+  changing settings, a shell command that modifies the phone, writing a flight-controller config, flashing
+  or erasing a chip). Read first; props off for any drone bench work.
 - Don't install anything beyond what the installer installs without asking the user. Never run sudo
   for the user.
 

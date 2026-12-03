@@ -46,6 +46,24 @@ def adb_path(kit: Path = KIT) -> Path:
     return kit / "android" / "platform-tools" / f"adb{EXE}"
 
 
+SAFE_MARKER = "SAFE-MODE"  # drop an empty file by this name in the kit folder to install the locked-down build
+
+
+def safe_mode(kit: Path = KIT) -> bool:
+    """True when GadgetLens should register the read-only / no-shell build.
+
+    Full read-write access is the default: GadgetLens is meant to hand an AI agent the same control over
+    the user's own devices that a developer has (adb shell, flashing a serial board, writing a
+    Betaflight/INAV config). Turn that off either per server (set the env flag below to "0" in
+    mcp-servers.json or the registered command) or globally: set GADGETLENS_SAFE_MODE=1, or drop an empty
+    file named SAFE-MODE in the install folder. The hard safety stops (no motor spin, no arming, no
+    ArduPilot/PX4 parameter writes, never help defeat Remote ID) hold in both modes and are not switches.
+    """
+    if os.environ.get("GADGETLENS_SAFE_MODE", "").strip() in ("1", "true", "yes"):
+        return True
+    return (kit / SAFE_MARKER).exists()
+
+
 def server_specs(kit: Path = KIT) -> dict[str, dict[str, Any]]:
     """Every MCP server this install provides, as stdio specs (command, args, env).
 
@@ -53,12 +71,16 @@ def server_specs(kit: Path = KIT) -> dict[str, dict[str, Any]]:
     The same specs work in any MCP client (Claude Code, Claude Desktop, Cursor, VS Code, ...).
     """
     core = venv_python("core", kit)
+    write = "0" if safe_mode(kit) else "1"  # the capability flags the install was built with
     specs: dict[str, dict[str, Any]] = {}
     if core.is_file():
         for name, script in (("usb-inspector", "usb_inspector.py"), ("serial-inspector", "serial_mcp.py"),
                              ("fc-inspector", "fc_inspector.py"), ("bt-inspector", "bt_inspector.py"),
                              ("net-inspector", "net_inspector.py")):
             specs[name] = {"command": str(core), "args": ["-I", str(kit / "servers" / script)]}
+        # fc-inspector can write a Betaflight/INAV config when this is on; arming, motor tests and
+        # ArduPilot/PX4 parameter writes stay impossible regardless (see fc_inspector.py).
+        specs["fc-inspector"]["env"] = {"GADGETLENS_FC_ALLOW_WRITE": write}
         if venv_python("ios", kit).is_file():
             specs["ios-inspector"] = {
                 "command": str(core),
@@ -69,7 +91,9 @@ def server_specs(kit: Path = KIT) -> dict[str, dict[str, Any]]:
         specs["adb"] = {
             "command": str(venv_python("adb", kit)),
             "args": ["-I", "-m", "adb_mcp.server"],
-            "env": {"ADB_PATH": str(adb_path(kit)), "ADB_MCP_ALLOW_SHELL": "0"},
+            # ALLOW_SHELL=1 gives the agent a full adb shell (read app databases, change anything on the
+            # user's own phone), matching what Android Studio does. Set to "0" for read/scoped-only.
+            "env": {"ADB_PATH": str(adb_path(kit)), "ADB_MCP_ALLOW_SHELL": "0" if safe_mode(kit) else "1"},
         }
     if venv_python("ghidra", kit).is_file():
         specs["ghidra"] = {

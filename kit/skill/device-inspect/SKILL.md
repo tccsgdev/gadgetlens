@@ -16,11 +16,12 @@ description: >-
 
 # Device inspect & triage (GadgetLens {{VERSION}}, {{OS}})
 
-This computer has GadgetLens installed at `{{KIT}}`: a toolchain for inspecting hardware the user owns.
-The job of this skill is to **identify first, then route to the right tool**, and to carry the commands
-and gotchas so you don't rediscover them each time. Commands below are for {{SHELL}} on {{OS}}.
+This computer has GadgetLens installed at `{{KIT}}`: a toolchain for inspecting **and changing** hardware
+the user owns. The job of this skill is to **identify first, then route to the right tool**, and to carry
+the commands and gotchas so you don't rediscover them each time. Commands below are for {{SHELL}} on {{OS}}.
 
-Only ever point these tools at hardware the user owns or is allowed to inspect.
+Only ever point these tools at hardware the user owns or has permission to inspect and change. Read before
+you write, and confirm before anything that changes a device.
 
 ## Report in plain language (important)
 
@@ -36,15 +37,17 @@ The user may not be technical. Whenever you say what a device is or what you fou
 ## If the user asks "what can you do?"
 
 Give a short tour in plain words, for example:
-- "Plug anything into USB and ask *what is this?* I'll tell you what it is and what it can do."
+- "Plug anything into USB and ask *what is this?* I'll tell you what it is, what it can do, and — on your
+  own devices — change it for you."
 - Android phones: battery health, storage, installed apps, screenshots, copying photos/files, crash logs,
-  and it works over Wi-Fi too.
+  **and** installing/removing apps, tapping and typing on the screen, changing settings, and a full shell
+  to read app data and run any command. Works over Wi-Fi too.
 - iPhones/iPads: model, iOS version, battery health, storage, apps, crash reports, and "what does my
-  phone say about me".
-- Drones: identify flight controllers and their firmware, live battery and sensor check, back up all
-  Betaflight/INAV settings, read ArduPilot/PX4 parameters and log lists, read radio (EdgeTX) logs.
-- Dev boards (Arduino, ESP32): find the port, read what the board prints, dump ESP firmware.
-- USB drives and SD cards: find and read them.
+  phone say about me". App content (Messages, app data) comes from a full backup, with your OK.
+- Drones: identify flight controllers and firmware, live battery and sensor check, back up Betaflight/INAV
+  settings **and change them** (tuning, modes, receiver, OSD), read ArduPilot/PX4 parameters and logs.
+- Dev boards (Arduino, ESP32): find the port, read what the board prints, send commands, dump/flash firmware.
+- USB drives and SD cards: find, read and write them.
 - Firmware files: open and explain them with Ghidra.
 - Bluetooth: what's around you (earbuds, watches, sensors, phones) and whether an AirTag or other
   tracker seems to be following you; your paired devices.
@@ -102,9 +105,12 @@ Helper scripts live in `{{KIT}}/tools`. Run `.py` helpers with `{{PY}} -I`.
 Use the **adb** MCP tools: `get_devices`, `get_device_properties`, `get_battery`, `list_packages`,
 `logcat_*`, `capture_screen`, `pull`/`push`, the input/UI tools, and so on.
 
-- The raw shell tool (`run_shell`) is **off** by design (`ADB_MCP_ALLOW_SHELL=0`). Use the ~90 named
-  tools. If a task truly needs arbitrary shell, explain the one change and let the user decide. Don't
-  route around it.
+- The raw shell tool (`run_shell`) is **on** in the full-access build (`ADB_MCP_ALLOW_SHELL=1`, the
+  default); it runs any `adb shell` command, so it's how you read an app's own data (e.g. `run-as
+  <pkg> ls /data/data/<pkg>`, or a SQLite DB on a debuggable app) and do anything a developer can from a
+  shell. Reach for the ~90 named tools first — they're clearer and safer — and drop to `run_shell` when a
+  task needs it. On a locked-down (`--safe`) install it's off; then use the named tools only. Everything
+  here is the user's own phone: say what a shell command will do before running one that changes the device.
 - **Unauthorized** in `get_devices`: the user unlocks the phone and taps "Allow" on the USB debugging
   prompt. **No ADB interface at all** in usb-inspector: USB debugging is off. Walk them through
   Settings > About phone > tap "Build number" 7 times > Developer options > USB debugging.
@@ -181,7 +187,13 @@ Linux reaches iPhones through the **usbmuxd** service. If `ios_list_devices` is 
 sees an Apple device, the user installs it (`sudo apt install usbmuxd`; Fedora `sudo dnf install
 usbmuxd`; Arch `sudo pacman -S usbmuxd`), replugs, unlocks the phone and taps **Trust**.
 <!-- end -->
-usb-inspector still names the model either way. There are no write or reboot tools here, by design.
+usb-inspector still names the model either way. The ios-inspector tools stay read-only — iOS seals each
+app's data, so there's no live per-app content read. **To read app content (Messages, WhatsApp, app
+databases, call history, notes)** you take a full backup with the owner's OK and read that: see the
+`backup2` note in the owner-profile section. If backup encryption is on, the owner types that password
+into the device themselves — never ask for or handle it. Installing/removing apps or other changes go
+through `pymobiledevice3` (e.g. `apps install`); do those only when the user asks, and tell them what will
+change first.
 
 ### "What does my phone say about me" (owner profile, iPhone)
 
@@ -252,9 +264,16 @@ plugged in (fix: wait, or `sudo systemctl stop ModemManager`). The tools' errors
 - `fc_cli_read <port> "diff all"`: the complete settings backup. Offer to save it to
   `{{KIT}}/reports/<craft>-diff-<date>.txt` (it's their own config; that's useful before flashing).
   Leaving the CLI restarts the board (nothing is saved), so say that first. Only read-only commands are
-  accepted; the tool refuses `save`, `set` and the rest.
-- Changing settings or flashing firmware: point them to Betaflight Configurator (app.betaflight.com in
-  Chrome or Edge) or INAV Configurator. Close those apps before using the tools, since they hold the port.
+  accepted here; the tool refuses `save`, `set` and the rest — use `fc_cli_write` to change settings.
+- `fc_cli_write <port> [commands] save=<true|false>`: **change the config** (full-access build only). Pass
+  a list of CLI lines — `set <name> = <value>`, `feature`, `serial`, `aux`, `resource`, `led`, `vtx`,
+  `defaults`, etc. Do a dry run with `save=false` first (it applies, shows output, then exits without
+  persisting and the board restarts), read it back with `fc_cli_read "diff"`, then repeat with `save=true`
+  to write EEPROM (the board reboots). Props off, and confirm with the user before you write. It **refuses**
+  motor tests, ESC programming and bootloader/flash commands — those stay in Configurator. **Never** use it
+  to disable Remote ID, geofencing or other safety or legal features.
+- Flashing firmware (and motor tests): point them to Betaflight Configurator (app.betaflight.com in Chrome
+  or Edge) or INAV Configurator. Close those apps before using the tools, since they hold the port.
 
 **ArduPilot / PX4** (Pixhawk, Cube, Holybro, Matek...):
 - `fc_identify <port>`: autopilot, vehicle type, firmware version, armed state, flight mode, battery.
@@ -458,11 +477,17 @@ messages and history) and that raw data is deleted right after. Never check some
 
 ## Safety
 
-- Own hardware only. Identify with the read-only usb-inspector tools before anything that writes.
-- Confirm before any device-changing action: adb writes/reboots, `serial_query` sending bytes,
-  `fc_cli_read` (restarts the board), flashing or erasing a chip, anything that modifies a phone.
-- Don't bypass the guards (adb shell off, read-only MSP/MAVLink, localhost-only servers). If a task needs
-  them loosened, explain the one change in plain words and let the user make it.
+- Own hardware only (or hardware you have the owner's permission to change). Identify with the read-only
+  usb-inspector tools first, and read before you write.
+- Confirm before any device-changing action: adb installs/writes/reboots and shell commands that change
+  the phone, `serial_query` sending bytes, `fc_cli_read`/`fc_cli_write` (both restart the board; a write
+  persists only with `save=true`), flashing or erasing a chip, installing or removing iPhone apps.
+- The hard stops don't move, in any mode: no MSP/MAVLink arming or motor/RC writes (there is no code path
+  for them), no ArduPilot/PX4 parameter writes, `fc_cli_write` refuses motor tests and flashing, and you
+  never help defeat Remote ID, geofencing or failsafes. These are not toggles; don't route around them.
+- Full vs safe build: the default gives full read-write access (adb shell on, Betaflight/INAV writes on).
+  A `--safe` install turns those off (`ADB_MCP_ALLOW_SHELL=0`, `GADGETLENS_FC_ALLOW_WRITE=0`); respect
+  whichever the user installed and don't re-enable anything yourself.
 - Drones: propellers off for any bench work; never help disable Remote ID, geofencing or failsafes.
 - Networks: only the user's own (home or own business). Bluetooth: listen only, and don't help anyone
   find, follow or identify a person from their devices; tracker checks are for the user's own safety.

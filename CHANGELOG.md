@@ -3,6 +3,33 @@
 Bump `kit/VERSION`, add an entry here, run `build.py`, publish a GitHub release (see
 [MAINTAINING.md](MAINTAINING.md)). Re-running setup from a newer zip upgrades an install in place.
 
+## 1.4.0 (2026-12-02)
+
+**Full read-write access.** GadgetLens now gives the agent the same control over the user's own devices
+that a developer has, not just a read-only view — so it can fix the bug, change the setting or push the
+build, not only report. Install `--safe` / `-Safe` for the old locked-down behaviour.
+
+- **Android**: the adb raw shell is on by default (`ADB_MCP_ALLOW_SHELL=1`), so the agent can read an
+  app's own data (`run-as <pkg>`, pull a SQLite DB) and run any `adb` command. The 89 named tools
+  (install, push, tap, type, settings...) were already write-capable; this opens the last door, so
+  reading Android app content no longer needs a workaround.
+- **Drones**: new `fc_cli_write` tool for Betaflight/INAV — change tuning, modes, receiver, OSD and
+  resources (`set`, `feature`, `serial`, `aux`, `resource`, `led`, `vtx`, `defaults`...), with a
+  `save=false` dry run and `save=true` to persist. fc-inspector is now 1.1.0.
+- **iPhone**: documented the full-backup path for app content (Messages, app data) and `pymobiledevice3`
+  for changes; the ios-inspector tools themselves stay read-only, because iOS seals each app's data.
+- **Safe build**: `install.ps1 -Safe` / `setup.sh --safe` (or `GADGETLENS_SAFE_MODE=1`, or an empty
+  `SAFE-MODE` file in the install folder) turns the adb shell and flight-controller writes back off.
+- **Hard safety stops hold in both builds**: no MSP/MAVLink arming, motor spin or RC/parameter writes
+  (there is no code path for them), `fc_cli_write` refuses motor tests and flashing, and nothing helps
+  defeat Remote ID, geofencing or failsafes. Serial and Bluetooth are unchanged (serial could already
+  send; Bluetooth listens only); scanning stays own-network-only.
+- Skill, README, AGENTS, CONTRIBUTING and SECURITY rewritten for the capable posture. New device-free
+  tests for the flight-controller write guard (negative controls: motor/flash commands must refuse).
+
+Writing to a real flight controller is still unproven on hardware (the write guard is tested device-free,
+like the rest of fc-inspector).
+
 ## 1.3.0 (2026-12-02)
 
 First public release, under a new name: **GadgetLens** (shared privately as "DeviceKit" up to 1.2.0;

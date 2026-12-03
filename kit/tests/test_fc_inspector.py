@@ -8,6 +8,7 @@ Run with the kit's core Python (no pytest needed):
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
 from pathlib import Path
@@ -114,6 +115,27 @@ for ok_cmd in ("diff all", "DIFF   ALL", "version", "get gyro_lpf1_static_hz", "
 for bad_cmd in ("save", "set motor_pwm_rate = 480", "motor 0 1500", "defaults", "bl", "dfu", "exit",
                 "get x; save", "feature -AIRMODE", "serial 0 64 115200", "aux 0 0 0 1700 2100", "batch start"):
     check(f"refuses {bad_cmd!r} (negative control)", fc.cli_command_allowed(bad_cmd) is None)
+
+print("CLI write guard (fc_cli_write)")
+# The write path is a SEPARATE allow-list; the read-only one above is untouched by it.
+for ok_cmd in ("set motor_pwm_rate = 480", "save", "defaults", "feature RX_SERIAL", "serial 0 64 115200 57600",
+               "aux 0 0 0 1700 2100", "resource MOTOR 1 B01", "led 0 0,0::C:0", "vtx 0 0 0 1 5 1", "diff all"):
+    check(f"write session allows {ok_cmd!r}", fc.cli_command_writable(ok_cmd) is not None)
+for bad_cmd in ("motor 0 1500", "motor 3 2000", "escprog 0", "dfu", "bl", "msc", "reboot", "flash something"):
+    check(f"write session refuses {bad_cmd!r} (negative control)", fc.cli_command_writable(bad_cmd) is None)
+check("keeps the original case of a value (craft name)",
+      fc.cli_command_writable("set name = MyQuad") == "set name = MyQuad")
+# The gate: writes are off unless the install sets the env flag, and cli_write validates before any port open.
+os.environ.pop("GADGETLENS_FC_ALLOW_WRITE", None)
+check("writes disabled by default (no env)", fc.fc_write_enabled() is False)
+disabled = fc.cli_write("COM_FAKE", ["set x = 1"])
+check("cli_write refuses when disabled, touching no port", disabled["ok"] is False and "disabled" in disabled["error"])
+os.environ["GADGETLENS_FC_ALLOW_WRITE"] = "1"
+check("env flag enables writes", fc.fc_write_enabled() is True)
+refused = fc.cli_write("COM_FAKE", ["set x = 1", "motor 0 1500"])
+check("cli_write refuses a motor test even when enabled, before opening the port",
+      refused["ok"] is False and "refused" in refused["error"].lower())
+os.environ.pop("GADGETLENS_FC_ALLOW_WRITE", None)
 
 print("MAVLink decoding (real pymavlink messages)")
 try:

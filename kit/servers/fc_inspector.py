@@ -5,14 +5,18 @@ It speaks the two protocols hobby flight controllers use on their USB port:
   * MSP (MultiWii Serial Protocol): Betaflight, INAV, EmuFlight, QuickSilver.
   * MAVLink: ArduPilot and PX4 (Pixhawk, Cube, Holybro, Matek...).
 
-Safety, by construction
-  * MSP: every request is built by msp_frame(), which refuses any message ID that is not on
-    the fixed read-only list below. There is no code path that sends an MSP "set" message.
-  * MAVLink: only listens for heartbeats and sends *read* requests (parameter list/read, log
-    list, autopilot-version). No arming, no parameter writes, no missions, no motor tests.
-  * fc_cli_read is the one tool that changes the board's state: it enters the Betaflight/INAV
-    text CLI and runs one command from a fixed read-only allow-list (version, status, diff,
-    dump...). Leaving the CLI makes the board restart. Nothing is ever saved.
+Writing a Betaflight/INAV config is supported (fc_cli_write) when the install enables it
+(GADGETLENS_FC_ALLOW_WRITE=1, the default full-access build). Some walls do not move in either mode:
+  * MSP: every request is built by msp_frame(), which refuses any message ID that is not on the
+    fixed read-only list below. There is NO code path that sends an MSP "set" message, so no tool
+    can arm the craft, spin a motor or push RC over MSP.
+  * MAVLink: only listens for heartbeats and sends *read* requests (parameter list/read, log list,
+    autopilot-version). No ArduPilot/PX4 parameter writes, no arming, no missions, no motor tests.
+  * fc_cli_read runs one command from a fixed read-only allow-list and never saves.
+  * fc_cli_write (only when enabled) runs Betaflight/INAV config commands (set, feature, serial,
+    aux, resource, led, vtx, defaults, ...). It REFUSES motor tests, ESC programming and bootloader/
+    flash commands in every mode; those belong in Configurator, with props off. save=false (default)
+    leaves the CLI without persisting. Never use it to defeat Remote ID or other safety/legal features.
   * Connections are one-shot: open, ask, close. Nothing is kept open between calls.
 
 Not proven on real hardware yet: the protocol code is checked against byte-exact fakes in
@@ -356,6 +360,96 @@ def _read_until_quiet(ser: Any, max_s: float, quiet_s: float) -> bytes:
     return bytes(data)
 
 
+def _clean_cli(raw: bytes, echoed: str) -> str:
+    """Decode a CLI reply and drop the board's echo of our command and the trailing prompt."""
+    text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+    lines = text.split("\n")
+    if lines and lines[0].strip().lower() == echoed.strip().lower():
+        lines = lines[1:]
+    while lines and lines[-1].strip() in ("#", ""):
+        lines.pop()
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Betaflight / INAV config writes (off unless GADGETLENS_FC_ALLOW_WRITE=1)
+# --------------------------------------------------------------------------- #
+
+# Config-change verbs a Betaflight/INAV CLI normally accepts. `set` alone covers almost every tuning
+# value; the rest are the structural ones people change by hand. Deliberately excluded: anything that
+# spins a motor, runs an ESC, or drops the board to a flashing bootloader (see _CLI_WRITE_DENY).
+_CLI_WRITE_VERBS = frozenset({
+    "set", "save", "defaults", "feature", "beeper", "beacon", "serial", "aux", "adjrange", "rxrange",
+    "rxfail", "map", "mixer", "smix", "servo", "led", "color", "mode_color", "vtx", "vtxtable",
+    "profile", "rateprofile", "resource", "timer", "dma", "bind_rx",
+})
+# Refused in BOTH modes: these spin motors / program ESCs / reboot to a bootloader for flashing. Motor
+# tests with an AI agent are how people get hurt; flashing belongs in Configurator with props off.
+_CLI_WRITE_DENY = frozenset({"motor", "escprog", "dfu", "bl", "msc", "reboot"})
+
+
+def fc_write_enabled() -> bool:
+    """True only when the install turned on config writes (kitconfig sets this in the full-access build)."""
+    return os.environ.get("GADGETLENS_FC_ALLOW_WRITE", "").strip().lower() in ("1", "true", "yes")
+
+
+def cli_command_writable(command: str) -> str | None:
+    """Whitespace-normalised command (original case kept, e.g. craft names) if it may run in a write
+    session, else None. A read-only command is fine here too; a motor/flash verb is refused."""
+    cmd = " ".join(command.strip().split())
+    if not cmd:
+        return None
+    verb = cmd.split()[0].lower()
+    if verb in _CLI_WRITE_DENY:
+        return None
+    if verb in _CLI_WRITE_VERBS or cli_command_allowed(cmd) is not None:
+        return cmd
+    return None
+
+
+def cli_write(port: str, commands: Any, save: bool = False, read_seconds: float = 6.0,
+              baud: int = 115200) -> dict[str, Any]:
+    """Run one or more Betaflight/INAV config commands in the CLI. save=True persists (board reboots);
+    save=False leaves without persisting (a dry run). Refuses motor/flash commands and is a no-op when
+    writes are disabled."""
+    if not fc_write_enabled():
+        return {"ok": False, "error": "Config writes are disabled on this install. Set "
+                "GADGETLENS_FC_ALLOW_WRITE=1 (the full-access build) to enable fc_cli_write."}
+    if isinstance(commands, str):
+        commands = [commands]
+    if not isinstance(commands, (list, tuple)) or not commands:
+        return {"ok": False, "error": "Give a list of one or more CLI commands."}
+    checked: list[str] = []
+    for c in commands:
+        ok = cli_command_writable(str(c))
+        if ok is None:
+            return {"ok": False, "error": f"{c!r} is not an allowed config command. Motor tests, ESC "
+                    "programming and bootloader/flash commands are refused here (and in every mode); use "
+                    "Betaflight/INAV Configurator for those, with the propellers off."}
+        checked.append(ok)
+    read_seconds = max(1.0, min(float(read_seconds), 30.0))
+    results: list[dict[str, str]] = []
+    with _open(port, baud) as ser:
+        ser.reset_input_buffer()
+        ser.write(b"#")
+        banner = _read_until_quiet(ser, 1.5, 0.4)
+        if b"CLI" not in banner and not banner.rstrip().endswith(b"#"):
+            return {"ok": False, "error": "No CLI prompt. Not a Betaflight/INAV board, or another program has it."}
+        for c in checked:
+            ser.write(c.encode("ascii", "replace") + b"\r\n")
+            results.append({"command": c, "output": _clean_cli(_read_until_quiet(ser, read_seconds, 0.6), c)})
+        if save:
+            ser.write(b"save\r\n")  # writes EEPROM and reboots the board
+            results.append({"command": "save", "output": _clean_cli(_read_until_quiet(ser, read_seconds, 0.6), "save")})
+        else:
+            ser.write(b"exit\r\n")  # leave without persisting; the board restarts
+        time.sleep(0.2)
+    note = ("Saved to the board, which rebooted; the changes persist."
+            if save else "Left the CLI WITHOUT saving (the board restarted), so nothing persisted. "
+            "Call again with save=true once the values look right.")
+    return {"ok": True, "commands": checked, "saved": bool(save), "results": results, "note": note}
+
+
 # --------------------------------------------------------------------------- #
 # MAVLink (ArduPilot / PX4)
 # --------------------------------------------------------------------------- #
@@ -544,18 +638,22 @@ def serve() -> None:
 
     ro = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
     restart = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True)
-    server = MCPServer(
-        name="fc-inspector",
-        version="1.0.0",
-        instructions=(
-            "Read drone flight controllers over USB. fc_list_ports finds boards (no port opened). fc_identify "
-            "and fc_status read Betaflight/INAV (MSP) or ArduPilot/PX4 (MAVLink) without changing anything. "
-            "fc_params and fc_logs read ArduPilot/PX4 parameters and the onboard log list. fc_cli_read runs one "
-            "read-only Betaflight/INAV CLI command (diff all = full settings backup) and makes the board restart "
-            "when it leaves the CLI; nothing is saved. No tool arms, spins motors or changes settings. Tell the "
-            "user to take the propellers off first."
-        ),
+    write_ann = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
+    writes = fc_write_enabled()
+    instructions = (
+        "Inspect drone flight controllers over USB. fc_list_ports finds boards (no port opened). fc_identify "
+        "and fc_status read Betaflight/INAV (MSP) or ArduPilot/PX4 (MAVLink) without changing anything. "
+        "fc_params and fc_logs read ArduPilot/PX4 parameters and the onboard log list (read-only; no parameter "
+        "writes exist). fc_cli_read runs one read-only Betaflight/INAV CLI command (diff all = full settings "
+        "backup). No tool can arm the craft or spin a motor. Always tell the user to take the propellers off first."
     )
+    if writes:
+        instructions += (
+            " fc_cli_write changes a Betaflight/INAV config (set, feature, serial, aux, resource, led, vtx, "
+            "defaults, ...); confirm with the user, props off, and pass save=true only when the values are right. "
+            "It refuses motor tests and flashing. Never help defeat Remote ID, geofencing or other safety/legal features."
+        )
+    server = MCPServer(name="fc-inspector", version="1.1.0", instructions=instructions)
 
     @server.tool(annotations=ro)
     async def fc_list_ports() -> dict[str, Any]:
@@ -596,6 +694,19 @@ def serve() -> None:
         mixer, vtxtable, help, get [setting]. Never saves or sets anything. Leaving the CLI restarts the board,
         so confirm with the user first (props off)."""
         return await anyio.to_thread.run_sync(lambda: _guard(cli_read, port, command, read_seconds))
+
+    if writes:
+        @server.tool(annotations=write_ann)
+        async def fc_cli_write(port: str, commands: list[str], save: bool = False,
+                               read_seconds: float = 6.0) -> dict[str, Any]:
+            """Betaflight/INAV only: run one or more CONFIG-CHANGE CLI commands (set, feature, serial, aux,
+            resource, led, vtx, defaults, ...). Writes to the board, so confirm with the user first and keep the
+            PROPELLERS OFF. save=true persists to EEPROM (the board reboots); save=false (default) leaves the CLI
+            without saving, so nothing sticks — use it for a dry run, then repeat with save=true. Motor tests, ESC
+            programming and bootloader/flash commands are refused; use Betaflight/INAV Configurator for those.
+            Never use this to defeat Remote ID, geofencing or other safety or legal features. Args: port (e.g.
+            "COM5", "/dev/ttyACM0"); commands (list of CLI lines); save (default false); read_seconds (1-30)."""
+            return await anyio.to_thread.run_sync(lambda: _guard(cli_write, port, commands, save, read_seconds))
 
     server.run()
 

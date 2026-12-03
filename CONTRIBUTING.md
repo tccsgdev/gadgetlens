@@ -15,9 +15,13 @@ Security problems go through [SECURITY.md](SECURITY.md), not public issues.
 
 ## Ground rules for code
 
-- **Read-only by default.** A tool that changes a device (writes, flashes, installs, toggles settings)
-  must be opt-in, clearly named, and covered in the skill's safety section. Never weaken an existing
-  guard (adb raw shell off, flight-controller tools read-only, own-network-only scanning).
+- **Capable, but identify first and keep the hard stops.** GadgetLens is full read-write by default
+  (adb shell on, Betaflight/INAV config writes on), with a `--safe` build that turns those off. A tool
+  that changes a device must be clearly named, honour the safe-mode flags (`ADB_MCP_ALLOW_SHELL`,
+  `GADGETLENS_FC_ALLOW_WRITE`), and be covered in the skill's safety section. Some stops are **not**
+  switches and must never be weakened or routed around: no MSP/MAVLink arming, motor spin or RC/parameter
+  writes (there is no code path); `fc_cli_write` refuses motor tests and flashing; nothing helps defeat
+  Remote ID or geofencing; scanning stays own-network-only.
 - **Local only.** No telemetry, no analytics, no calls to services of our own. A new download must be
   pinned to a version and checked against a published hash in both installers.
 - **No sudo** on macOS/Linux; print one-time system steps for the user instead.

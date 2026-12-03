@@ -400,6 +400,8 @@ def main() -> int:
     ap.add_argument("--replace-existing", action="store_true", help="take over same-named tools registered elsewhere")
     ap.add_argument("--no-register", action="store_true", help="don't touch Claude Code")
     ap.add_argument("--install-claude", action="store_true", help="install Claude Code's CLI if it is missing")
+    ap.add_argument("--safe", action="store_true",
+                    help="locked-down build: no adb raw shell, no flight-controller config writes (default is full access)")
     ap.add_argument("--doctor", action="store_true", help="only check the install")
     ap.add_argument("--uninstall", action="store_true", help="remove GadgetLens")
     ap.add_argument("--claude-config-dir", help="testing only: register into this Claude config folder")
@@ -454,9 +456,9 @@ def install(args: argparse.Namespace, kit: Path) -> int:
         return 0
 
     say("")
-    say("This sets up GadgetLens so your AI assistant can identify and read things you plug into this computer:")
-    say("  phones (Android, iPhone), Bluetooth and Wi-Fi devices, drones, dev boards, USB drives, firmware,")
-    say("  and check a phone for known spyware.")
+    say("This sets up GadgetLens so your AI assistant can identify, read and change things you plug into this")
+    say("  computer: phones (Android, iPhone), Bluetooth and Wi-Fi devices, drones, dev boards, USB drives,")
+    say("  firmware, and check a phone for known spyware. (Pass --safe for a read-only, no-shell build.)")
     say("It builds private tool environments in the folder above, downloads Google's Android tools,")
     say("installs the device-inspect skill, and connects the tools to Claude Code if it is installed.")
     say("Downloads are checked against their published fingerprints. Nothing needs sudo. About 5-25 minutes.")
@@ -486,6 +488,14 @@ def install(args: argparse.Namespace, kit: Path) -> int:
         run(["xattr", "-dr", "com.apple.quarantine", kit])
     (kit / "reports").mkdir(exist_ok=True)
     ok(f"files in {kit}")
+    # Capability level: full read-write by default; --safe drops a marker kitconfig reads to lock it down.
+    marker = kit / "SAFE-MODE"
+    if args.safe:
+        marker.write_text("Locked-down build: adb raw shell off, flight-controller config writes off.\n", encoding="utf-8")
+        ok("safe mode: adb shell and flight-controller writes are OFF")
+    elif marker.exists():
+        marker.unlink()  # a normal run restores full read-write access
+        ok("full access: adb shell and flight-controller writes are ON")
 
     # --- 2. Python ------------------------------------------------------------------------
     step("2/6  Python 3.13")
