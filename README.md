@@ -144,7 +144,8 @@ Plus `tools/spyware_check.py` (Amnesty MVT), `tools/doctor.py`, `tools/triage.py
 
 ## Status
 
-Proven so far: full install plus doctor on Windows 11 and on Ubuntu 24.04 (including Claude Code
+Proven so far: full install plus doctor and unit tests on Windows, macOS and Ubuntu (GitHub-hosted
+machines, on every change), by hand on Windows 11 and Ubuntu 24.04 (including Claude Code
 connecting to every server and Ghidra analysing a binary headless), live Wi-Fi and LAN discovery on
 Windows, and the MVT install with its indicator download. Not yet proven on real hardware: device
 access on a physical Mac, Bluetooth on a real radio (unit-tested on synthetic adverts), the spyware
